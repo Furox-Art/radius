@@ -354,13 +354,15 @@ export async function dispatchNativeBrowserShellIntent({
         ? accepted()
         : rejected('The split command could not be completed.')
     }
-    case 'close-tab':
-      if (!actions.tabs.some((tab) => tab.tabId === intent.tabId)) {
-        return rejected('The requested tab no longer exists.')
-      }
+    case 'close-tab': {
+      const inRenderer = actions.tabs.some((tab) => tab.tabId === intent.tabId)
+      const inNativeState = state.tabs.some((tab) => tab.tabId === intent.tabId)
+      if (!inRenderer && !inNativeState) return accepted()
+      if (!inRenderer) return rejected('The requested tab no longer exists.')
       return closeRequestHandled(await actions.removeTab(intent.tabId))
         ? accepted()
         : rejected('The tab could not be closed.')
+    }
     case 'new-tab': {
       return await effects.openNewTabSearch()
         ? accepted() : rejected('New-tab search could not be opened.')

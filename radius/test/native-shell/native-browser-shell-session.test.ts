@@ -1031,3 +1031,48 @@ test('cancelled beforeunload closes resolve sidebar commands without a red failu
   assert.equal(state.nativeLayoutRevision, 3)
   session.stop()
 })
+
+test('closing a tab absent from both renderer and native state is a no-op, not a failure', async () => {
+  const transport = new FakeNativeBrowserShellTransport()
+  const state = makeState({ tabs: [] })
+  const session = new NativeBrowserShellSession(transport, {
+    shellId: state.shellId,
+    getState: () => state,
+    onIntent: (intent) => dispatchNativeBrowserShellIntent({
+      intent, state,
+      actions: { tabs: [] } as unknown as NativeBrowserShellCommandActions,
+      effects: {} as NativeBrowserShellIntentEffects,
+    }),
+    onUnavailable: () => assert.fail('unexpected unavailable'),
+  })
+  session.start()
+  transport.emit({ ...makeIntent('close-gone'), action: 'close-tab', tabId: 999 })
+  await flushPromises()
+  assert.equal(transport.acknowledgements.length, 1)
+  assert.equal(transport.acknowledgements[0]?.status, 'accepted')
+  assert.equal(transport.acknowledgements[0]?.message, null)
+  assert.equal(transport.closeFailures.length, 0, 'no failure reported for already-gone tab')
+  session.stop()
+})
+
+test('closing a tab still listed in native state but missing from renderer is still reported', async () => {
+  const transport = new FakeNativeBrowserShellTransport()
+  const state = makeState({ tabs: [{ tabId: 42, active: false, pinned: false, loading: false, audible: false, muted: false, title: '', url: 'about:blank', canGoBack: false, canGoForward: false, favicons: [] }] })
+  const session = new NativeBrowserShellSession(transport, {
+    shellId: state.shellId,
+    getState: () => state,
+    onIntent: (intent) => dispatchNativeBrowserShellIntent({
+      intent, state,
+      actions: { tabs: [] } as unknown as NativeBrowserShellCommandActions,
+      effects: {} as NativeBrowserShellIntentEffects,
+    }),
+    onUnavailable: () => assert.fail('unexpected unavailable'),
+  })
+  session.start()
+  transport.emit({ ...makeIntent('close-stale'), action: 'close-tab', tabId: 42 })
+  await flushPromises()
+  assert.equal(transport.acknowledgements.length, 1)
+  assert.equal(transport.acknowledgements[0]?.status, 'rejected')
+  assert.equal(transport.closeFailures.length, 1, 'failure still reported when native state lists the tab')
+  session.stop()
+})
