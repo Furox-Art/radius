@@ -62,6 +62,11 @@ export interface NativeBrowserShellIntentEffects {
     | { acceptedRevision: number; acceptedLayoutRevision: number }
     | null
   focusAddress: (tabId: number) => void
+  /**
+   * Asks the fork, not the renderer's mirror, whether this window still has the tab.
+   * `null` when the fork cannot answer.
+   */
+  nativeListsTab: (tabId: number) => boolean | null
   hoverTab: (intent: IntentFor<'hover-tab'>) => void
   leaveTab: (intent: IntentFor<'leave-tab'>) => void
   openGroupContextMenu: (intent: IntentFor<'open-group-context-menu'>) => void
@@ -355,10 +360,15 @@ export async function dispatchNativeBrowserShellIntent({
         : rejected('The split command could not be completed.')
     }
     case 'close-tab': {
-      const inRenderer = actions.tabs.some((tab) => tab.tabId === intent.tabId)
-      const inNativeState = state.tabs.some((tab) => tab.tabId === intent.tabId)
-      if (!inRenderer && !inNativeState) return accepted()
-      if (!inRenderer) return rejected('The requested tab no longer exists.')
+      if (!actions.tabs.some((tab) => tab.tabId === intent.tabId)) {
+        // The renderer only mirrors the fork's tab strip, and the mirror can be stale.
+        // A tab the fork no longer lists is already closed (a double click, two closes
+        // racing): nothing to do. One it still lists, or cannot rule out, was lost by
+        // the renderer and stays a reported failure.
+        return effects.nativeListsTab(intent.tabId) === false
+          ? accepted()
+          : rejected('The requested tab no longer exists.')
+      }
       return closeRequestHandled(await actions.removeTab(intent.tabId))
         ? accepted()
         : rejected('The tab could not be closed.')
